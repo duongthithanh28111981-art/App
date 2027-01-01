@@ -30,6 +30,10 @@ class PanelService : Service() {
 
     private lateinit var wm: WindowManager
     private lateinit var root: View
+    private lateinit var btnLock: ImageView
+    private lateinit var btnMin: ImageView
+    private lateinit var body: View
+    private lateinit var tvState: TextView
 
     private var projection: MediaProjection? = null
     private var vDisplay: VirtualDisplay? = null
@@ -41,6 +45,7 @@ class PanelService : Service() {
     private var prevX = -1f
     private var prevY = -1f
     private var holding = false
+    private var minimized = false
 
     override fun onCreate() {
         super.onCreate()
@@ -94,37 +99,80 @@ class PanelService : Service() {
             }
         })
 
+        tvState = root.findViewById(R.id.tvState)
+        btnLock = root.findViewById(R.id.btnLock)
+        btnMin = root.findViewById(R.id.btnMin)
+        body = root.findViewById(R.id.body)
+
         val sw = root.findViewById<View>(R.id.swAimNeck)
         fun paint() {
             sw.setBackgroundResource(if (Config.aimNeck) R.drawable.bg_switch_on else R.drawable.bg_switch_off)
-            root.findViewById<TextView>(R.id.tvState).text =
-                if (Config.aimNeck) "Đang bám cổ" else "Tắt"
+            tvState.text = if (Config.aimNeck) "Đang bám cổ" else "Tắt"
+        }
+        fun paintLock() {
+            btnLock.setBackgroundResource(
+                if (Config.dotLocked) R.drawable.bg_switch_on else R.drawable.bg_switch_off)
+        }
+        fun paintMin() {
+            body.visibility = if (minimized) View.GONE else View.VISIBLE
+            btnMin.setImageResource(
+                if (minimized) android.R.drawable.arrow_down_float
+                else android.R.drawable.arrow_down_float)
+            btnMin.rotation = if (minimized) 180f else 0f
+            btnMin.setBackgroundResource(
+                if (minimized) R.drawable.bg_switch_on else R.drawable.bg_switch_off)
         }
         paint()
+        paintLock()
+        paintMin()
+
         sw.setOnClickListener {
             Config.aimNeck = !Config.aimNeck
-            if (!Config.aimNeck) {
+            if (Config.aimNeck) {
+                Config.dotLocked = true
+                applyTouchThrough(true)
+            } else {
+                Config.dotLocked = false
+                applyTouchThrough(false)
                 stopHolding()
                 AimEngine.reset()
             }
             Config.save(this)
             paint()
+            paintLock()
         }
 
-        val btnLock = root.findViewById<ImageView>(R.id.btnLock)
         btnLock.setOnClickListener {
+            if (Config.aimNeck) return@setOnClickListener
             Config.dotLocked = !Config.dotLocked
-            btnLock.setBackgroundResource(
-                if (Config.dotLocked) R.drawable.bg_switch_on else R.drawable.bg_switch_off)
+            paintLock()
+        }
+
+        // Thu gọn / mở rộng menu — aim vẫn chạy bình thường
+        btnMin.setOnClickListener {
+            minimized = !minimized
+            paintMin()
+            runCatching { wm.updateViewLayout(root, lp) }
         }
 
         root.findViewById<View>(R.id.btnClose).setOnClickListener {
             Config.aimNeck = false
+            Config.dotLocked = false
             Config.save(this)
+            applyTouchThrough(false)
             stopHolding()
             AimEngine.reset()
             stopSelf()
             stopService(Intent(this, FloatingDotService::class.java))
+        }
+    }
+
+    private fun applyTouchThrough(on: Boolean, retry: Int = 0) {
+        val svc = FloatingDotService.instance
+        if (svc != null) {
+            svc.setTouchThrough(on)
+        } else if (retry < 15) {
+            bg.postDelayed({ applyTouchThrough(on, retry + 1) }, 150)
         }
     }
 
@@ -235,7 +283,6 @@ class PanelService : Service() {
         val sensMul = Config.sensitivity * 1.45f
 
         if (!holding) {
-            // Bật xuyên touch TRƯỚC khi bơm stroke → stroke đi thẳng xuống nút Fire game
             FloatingDotService.instance?.setTouchThrough(true)
             acc.startHold(anchorX, anchorY)
             holding = true
@@ -258,7 +305,6 @@ class PanelService : Service() {
             AimAccessibilityService.instance?.endHold()
             holding = false
         }
-        FloatingDotService.instance?.setTouchThrough(false)
     }
 
     private fun startForegroundCompat(id: Int, n: Notification) {
@@ -277,6 +323,7 @@ class PanelService : Service() {
     override fun onDestroy() {
         running = false
         stopHolding()
+        applyTouchThrough(false)
         runCatching { vDisplay?.release() }
         runCatching { reader?.close() }
         runCatching { projection?.stop() }
