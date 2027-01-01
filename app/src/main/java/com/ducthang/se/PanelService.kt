@@ -24,6 +24,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.widget.ImageView
+import android.widget.SeekBar
 import android.widget.TextView
 
 class PanelService : Service() {
@@ -34,6 +35,8 @@ class PanelService : Service() {
     private lateinit var btnMin: ImageView
     private lateinit var body: View
     private lateinit var tvState: TextView
+    private lateinit var tvAccuracy: TextView
+    private lateinit var sbAccuracy: SeekBar
 
     private var projection: MediaProjection? = null
     private var vDisplay: VirtualDisplay? = null
@@ -100,11 +103,14 @@ class PanelService : Service() {
         })
 
         tvState = root.findViewById(R.id.tvState)
+        tvAccuracy = root.findViewById(R.id.tvAccuracy)
+        sbAccuracy = root.findViewById(R.id.sbAccuracy)
         btnLock = root.findViewById(R.id.btnLock)
         btnMin = root.findViewById(R.id.btnMin)
         body = root.findViewById(R.id.body)
 
         val sw = root.findViewById<View>(R.id.swAimNeck)
+
         fun paint() {
             sw.setBackgroundResource(if (Config.aimNeck) R.drawable.bg_switch_on else R.drawable.bg_switch_off)
             tvState.text = if (Config.aimNeck) "Đang bám cổ" else "Tắt"
@@ -115,16 +121,18 @@ class PanelService : Service() {
         }
         fun paintMin() {
             body.visibility = if (minimized) View.GONE else View.VISIBLE
-            btnMin.setImageResource(
-                if (minimized) android.R.drawable.arrow_down_float
-                else android.R.drawable.arrow_down_float)
             btnMin.rotation = if (minimized) 180f else 0f
             btnMin.setBackgroundResource(
                 if (minimized) R.drawable.bg_switch_on else R.drawable.bg_switch_off)
         }
+        fun paintAccuracy() {
+            tvAccuracy.text = "${Config.accuracy}%"
+            sbAccuracy.progress = Config.accuracy - 55
+        }
         paint()
         paintLock()
         paintMin()
+        paintAccuracy()
 
         sw.setOnClickListener {
             Config.aimNeck = !Config.aimNeck
@@ -148,12 +156,22 @@ class PanelService : Service() {
             paintLock()
         }
 
-        // Thu gọn / mở rộng menu — aim vẫn chạy bình thường
         btnMin.setOnClickListener {
             minimized = !minimized
             paintMin()
             runCatching { wm.updateViewLayout(root, lp) }
         }
+
+        sbAccuracy.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                if (!fromUser) return
+                Config.accuracy = (55 + progress).coerceIn(55, 99)
+                tvAccuracy.text = "${Config.accuracy}%"
+                Config.save(this@PanelService)
+            }
+            override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+        })
 
         root.findViewById<View>(R.id.btnClose).setOnClickListener {
             Config.aimNeck = false
@@ -280,7 +298,10 @@ class PanelService : Service() {
         val anchorY = Config.dotY + 29f * density
 
         val acc = AimAccessibilityService.instance ?: return
-        val sensMul = Config.sensitivity * 1.45f
+
+        // 55% -> 1.2x | 75% -> 2.7x | 99% -> 4.5x
+        val accNorm = (Config.accuracy - 55) / 44f
+        val sensMul = 1.2f + accNorm * 3.3f
 
         if (!holding) {
             FloatingDotService.instance?.setTouchThrough(true)
