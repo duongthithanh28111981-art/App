@@ -18,12 +18,18 @@ import android.widget.ImageView
 
 class FloatingDotService : Service() {
 
+    companion object {
+        @Volatile var instance: FloatingDotService? = null
+    }
+
     private lateinit var wm: WindowManager
     private lateinit var dot: FrameLayout
     private lateinit var lp: WindowManager.LayoutParams
+    private var touchThrough = false
 
     override fun onCreate() {
         super.onCreate()
+        instance = this
         if (Build.VERSION.SDK_INT >= 29) {
             startForeground(2, buildNotification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
         } else {
@@ -47,10 +53,12 @@ class FloatingDotService : Service() {
         else
             @Suppress("DEPRECATION") WindowManager.LayoutParams.TYPE_PHONE
 
+        // FLAG_NOT_TOUCH_MODAL: touch ngoài dot vẫn tới game
         lp = WindowManager.LayoutParams(
             size, size, type,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
@@ -65,6 +73,7 @@ class FloatingDotService : Service() {
             var startX = 0
             var startY = 0
             override fun onTouch(v: View?, e: MotionEvent): Boolean {
+                if (touchThrough) return false
                 when (e.action) {
                     MotionEvent.ACTION_DOWN -> {
                         downX = e.rawX
@@ -93,6 +102,23 @@ class FloatingDotService : Service() {
         })
     }
 
+    /**
+     * true = dot xuyên touch, mọi touch đi xuống game (dùng khi AimNeck đang chạy)
+     * false = dot nhận touch bình thường (kéo được, khi AimNeck tắt)
+     */
+    fun setTouchThrough(value: Boolean) {
+        if (touchThrough == value) return
+        touchThrough = value
+        if (value) {
+            lp.flags = lp.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+            dot.alpha = 0.35f
+        } else {
+            lp.flags = lp.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+            dot.alpha = 1f
+        }
+        runCatching { wm.updateViewLayout(dot, lp) }
+    }
+
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
     private fun buildNotification(): Notification {
@@ -107,6 +133,11 @@ class FloatingDotService : Service() {
             .setContentText("Dot running")
             .setSmallIcon(android.R.drawable.ic_menu_mylocation)
             .build()
+    }
+
+    override fun onDestroy() {
+        instance = null
+        super.onDestroy()
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
