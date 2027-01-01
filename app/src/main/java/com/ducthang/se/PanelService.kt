@@ -60,7 +60,8 @@ class PanelService : Service() {
             WindowManager.LayoutParams.WRAP_CONTENT,
             overlayType(),
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
@@ -118,6 +119,10 @@ class PanelService : Service() {
         }
 
         root.findViewById<View>(R.id.btnClose).setOnClickListener {
+            Config.aimNeck = false
+            Config.save(this)
+            stopHolding()
+            AimEngine.reset()
             stopSelf()
             stopService(Intent(this, FloatingDotService::class.java))
         }
@@ -230,6 +235,8 @@ class PanelService : Service() {
         val sensMul = Config.sensitivity * 1.45f
 
         if (!holding) {
+            // Bật xuyên touch TRƯỚC khi bơm stroke → stroke đi thẳng xuống nút Fire game
+            FloatingDotService.instance?.setTouchThrough(true)
             acc.startHold(anchorX, anchorY)
             holding = true
             acc.continueTo(
@@ -251,6 +258,7 @@ class PanelService : Service() {
             AimAccessibilityService.instance?.endHold()
             holding = false
         }
+        FloatingDotService.instance?.setTouchThrough(false)
     }
 
     private fun startForegroundCompat(id: Int, n: Notification) {
