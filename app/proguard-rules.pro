@@ -1,0 +1,3 @@
+-keep class com.ducthang.se.** { *; }
+-keep class * extends android.accessibilityservice.AccessibilityService { *; }
+-keep class * extends android.app.Service { *; }
